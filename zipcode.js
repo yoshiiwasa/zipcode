@@ -167,15 +167,20 @@
 
     addresses.forEach((address) => {
       const tr = document.createElement('tr');
-      const fullAddress = `${address.address1 ?? ''}${address.address2 ?? ''}${address.address3 ?? ''}`;
-      const values = [
-        address.zipcode ?? '',
-        fullAddress,
+      const columns = [
+        address.zipcode,
+        address.address1,
+        address.address2,
+        address.address3,
+        address.kana1,
+        address.kana2,
+        address.kana3,
+        address.prefcode,
       ];
 
-      values.forEach((val) => {
+      columns.forEach((val) => {
         const td = document.createElement('td');
-        td.textContent = val;
+        td.textContent = val ?? '';
         tr.appendChild(td);
       });
 
