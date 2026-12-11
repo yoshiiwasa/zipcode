@@ -1,186 +1,210 @@
 'use strict';
 
 {
-const error = document.querySelector('#error');
-const search = document.querySelector('#search');
-const input = document.querySelector('#zipcode');
-const reset = document.querySelector('#reset');
-const addr = document.querySelector('#addr');
-const nowzip = document.querySelectorAll('.nowzip');
+  const ZIPCLOUD_API_URL = 'https://zipcloud.ibsnet.co.jp/api/search';
+  const REQUEST_TIMEOUT_MS = 10000;
 
-reset.addEventListener('click', () => {
-  input.value = '';
-  input.focus();
-});
+  const errorEl = document.querySelector('#error');
+  const searchBtn = document.querySelector('#search');
+  const inputEl = document.querySelector('#zipcode');
+  const resetBtn = document.querySelector('#reset');
+  const addrBodyEl = document.querySelector('#addr');
+  const nowZipEls = document.querySelectorAll('.nowzip');
 
-// addEventListener(event type: ex. 'click', callback関数: ()=> {}, option: default = false)
-search.addEventListener('click', () => {
-  execSearch();
-}, false);
+  let isSearching = false;
 
-
-// 入力後、Enterを押したときにも反応する処理
-input.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    execSearch();
-  }
-});
-
-
-// ---------- 関数定義 -------------------
-
-
-async function execSearch()
-{
-  // 郵便番号API endpoint
-  const url = 'https://zipcloud.ibsnet.co.jp/api/search?zipcode=';
-
-  //入力値のサニタイズ
-  let param = getSanitize(input.value);
-  console.log(param);
-
-  //エラーメッセージクリア
-  error.textContent = '';
-
-  //zipcode表示クリア
-  editContents(nowzip, '');
-
-  //既存の検索結果を削除
-  while ( addr.firstChild ) {
-     addr.removeChild( addr.firstChild);
-  }
-
-  //入力された郵便番号の検証
-  if ( ! validZipcode(param) )
+  function setSearchingState(searching)
   {
-    error.textContent = '郵便番号が不正です。' + input.value;
-    // input.value = '';
-    input.focus();
-    return;
-  }
-
-  try
-  {
-    const response = await fetch(url + param, { signal: AbortSignal.timeout(10000) } );
-    const zipData = await response.json();
-
-    if ( zipData.status === 200)
+    isSearching = searching;
+    if (searchBtn)
     {
-      //zipcode表示
-      editContents(nowzip, `郵便番号 : ${param}`);
-	  if (zipData.results == null)
-	  {
-          error.textContent = '郵便番号から住所が見つかりませんでした。';
-	  }
-	  else
-	  {
-          setHtml('#addr', zipData.results);
-	  }
-    }
-    else
-    {
-      error.textContent = 'API呼び出しエラーが起きました。';
+      searchBtn.disabled = searching;
     }
   }
-  catch (ex)
+
+  if (resetBtn && inputEl)
   {
-    if (ex.name === 'TimeoutError') {
-      console.error("タイムアウトしました");
-    }
-
-    console.log(ex.name);
-    error.textContent = `エラーが発生しました: ${ex.message}`;
-  }
-}
-
-/** 
- * classなどで指定された複数の要素の内容を書き換える　
- *  ex. <p class="xxxx"></p>
- *
- * edit(elemensts, '文字列')
- */
-function editContents(elemensts, str)
-{
-  elemensts.forEach((el, index) => {
-    el.textContent = `${str}`;
-  });
-}
-
-//動的に結果を表示
-function setHtml(selector, arrAddreses)
-{
-  let tr = {};
-  let td = {};
-
-  const dom = document.querySelector(selector);
-  console.log(dom.className); 
-  arrAddreses.forEach( (address) => {
-    tr = document.createElement('tr');
-    td = {};
-
-    for (const key in address)
-    {
-      console.log(`${key} ${address[key]}`);
-      td = document.createElement('td');
-      td.textContent = address[key];
-
-      if (key !== 'zipcode')
+    resetBtn.addEventListener('click', () => {
+      if (isSearching)
       {
-        tr.appendChild(td);
+        return;
+      }
+      inputEl.value = '';
+      clearMessages();
+      inputEl.focus();
+    });
+  }
+
+  if (searchBtn)
+  {
+    searchBtn.addEventListener('click', () => {
+      execSearch();
+    });
+  }
+
+  if (inputEl)
+  {
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing)
+      {
+        e.preventDefault();
+        execSearch();
+      }
+    });
+  }
+
+  function clearMessages()
+  {
+    if (errorEl)
+    {
+      errorEl.textContent = '';
+    }
+    editContents(nowZipEls, '');
+    if (addrBodyEl)
+    {
+      addrBodyEl.replaceChildren();
+    }
+  }
+
+  async function execSearch()
+  {
+    if (isSearching || !inputEl)
+    {
+      return;
+    }
+
+    const sanitizedZip = sanitizeZipcode(inputEl.value);
+    clearMessages();
+
+    if (!isValidZipcode(sanitizedZip))
+    {
+      if (errorEl)
+      {
+        errorEl.textContent = `郵便番号が不正です（7桁の数字、または3桁-4桁で入力してください）: ${inputEl.value}`;
+      }
+      inputEl.focus();
+      return;
+    }
+
+    setSearchingState(true);
+
+    try
+    {
+      const endpoint = `${ZIPCLOUD_API_URL}?zipcode=${encodeURIComponent(sanitizedZip)}`;
+      const response = await fetch(endpoint, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+
+      if (!response.ok)
+      {
+        throw new Error(`HTTPステータスエラー: ${response.status}`);
+      }
+
+      const zipData = await response.json();
+
+      if (zipData.status === 200)
+      {
+        editContents(nowZipEls, `郵便番号 : ${sanitizedZip}`);
+
+        if (!Array.isArray(zipData.results) || zipData.results.length === 0)
+        {
+          if (errorEl)
+          {
+            errorEl.textContent = '郵便番号から住所が見つかりませんでした。';
+          }
+          return;
+        }
+
+        renderAddresses(addrBodyEl, zipData.results);
       }
       else
       {
-        tr.prepend(td);
+        if (errorEl)
+        {
+          errorEl.textContent = zipData.message || 'API呼び出しエラーが起きました。';
+        }
       }
     }
-
-/*
-    let tmp = [];
-    tmp = [];
-    tmp.forEach( (txt) => {
-      td = document.createElement('td');
-      td.textContent = txt;
-      tr.appendChild(td);
-    });
-*/
-
-/*
-    for (const key in address)
+    catch (ex)
     {
-      console.log(`${key} ${address[key]}`);
-      td = document.createElement('td');
-      td.textContent = address[key];
-      tr.appendChild(td);
+      if (ex && ex.name === 'TimeoutError')
+      {
+        console.error('通信がタイムアウトしました。');
+        if (errorEl)
+        {
+          errorEl.textContent = '通信がタイムアウトしました。時間を置いて再度お試しください。';
+        }
+        return;
+      }
+
+      console.error(ex);
+      if (errorEl)
+      {
+        errorEl.textContent = '通信またはデータ処理中にエラーが発生しました。';
+      }
     }
-*/
+    finally
+    {
+      setSearchingState(false);
+    }
+  }
 
-    dom.appendChild(tr);
-  } );
-}
+  function editContents(elements, text)
+  {
+    elements.forEach((el) => {
+      el.textContent = text;
+    });
+  }
 
-// 全角英数字を半角に変換する
-function toHalfWidth(str) {
-  str = str.replace(/[Ａ-Ｚａ-ｚ０-９]/g, function(s) {
-    return String.fromCharCode(s.charCodeAt(0) - 0xFEE0);
-  });
-  return str;
-}
+  function renderAddresses(container, addresses)
+  {
+    if (!container)
+    {
+      return;
+    }
 
-//サニタイズされた値を取得する
-function getSanitize(str)
-{
-	const converted = toHalfWidth(str.trim());
-	console.log(converted);
-	return  converted.replace(/[ー\-　 ]/g, '');
-}
+    const fragment = document.createDocumentFragment();
 
-//郵便番号を検証する
-function validZipcode(str)
-{
-	const pattern = /^[0-9]{3}-?[0-9]{4}$/;
-	console.log(str);
-	console.log(pattern.test(`${str}`));
-	return pattern.test(`${str}`);
-}
+    addresses.forEach((address) => {
+      const tr = document.createElement('tr');
+      const columns = [
+        address.zipcode,
+        address.address1,
+        address.address2,
+        address.address3,
+        address.kana1,
+        address.kana2,
+        address.kana3,
+        address.prefcode,
+      ];
 
+      columns.forEach((val) => {
+        const td = document.createElement('td');
+        td.textContent = val ?? '';
+        tr.appendChild(td);
+      });
+
+      fragment.appendChild(tr);
+    });
+
+    container.appendChild(fragment);
+  }
+
+  function toHalfWidthAlnum(str)
+  {
+    return str.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (s) => {
+      return String.fromCharCode(s.charCodeAt(0) - 0xFEE0);
+    });
+  }
+
+  function sanitizeZipcode(str)
+  {
+    const halfWidth = toHalfWidthAlnum(str.trim());
+    return halfWidth.replace(/[\s ]/g, '');
+  }
+
+  function isValidZipcode(str)
+  {
+    return /^[0-9]{3}-?[0-9]{4}$/.test(str);
+  }
 }
